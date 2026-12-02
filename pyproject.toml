@@ -21,7 +21,7 @@ dev = [
 [tool.ruff]
 line-length = 128
 target-version = "py314"
-include = ["app/**/*.py"]
+include = ["app/**/*.py", "generate_summaries.py", "evaluate_summaries.py"]
 
 [tool.ruff.lint]
 select = [
@@ -45,5 +45,5 @@ ignore = ["TRY003"]  # long messages in exceptions are fine
 
 [tool.pyrefly]
 preset = "strict"
-project-includes = ["app"]
+project-includes = ["app", "generate_summaries.py", "evaluate_summaries.py"]
 python-version = "3.14"

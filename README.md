@@ -87,19 +87,16 @@ study.
 
 ## Getting started
 
-You need Docker, [uv](https://docs.astral.sh/uv/) (it installs Python 3.14 for you) and
-[just](https://github.com/casey/just). Setup takes about 5 minutes and doesn't count towards your time. The first
-`just up` also downloads the app image, which can add a minute.
+Start Docker Desktop and run these commands from the assessment folder. The first start downloads the app image and installs the locked Python dependencies in a Docker volume.
 
 ```bash
-just setup      # install the dependencies on your machine
-just up         # start the viewer at http://localhost:8000
-just down       # stop it
-just lint       # check the viewer's code (app/) with Ruff and Pyrefly
+docker compose up -d --wait    # start the viewer at http://localhost:8000
+docker compose down           # stop the viewer
 ```
 
-If port 8000 is taken, set `APP_PORT` before `just up`. `just lint` only checks the viewer, and nothing runs it
-automatically, since this repo has no CI.
+If port 8000 is taken, set `APP_PORT` before starting the viewer. You can also use [just](https://github.com/casey/just) to run `just up` and `just down`. `just lint` checks the viewer and pipeline with Ruff and Pyrefly in Docker.
+
+See the [case study](CASE_STUDY.md#run-with-docker-compose) for the generation pipeline, Gemini evaluation, and demo commands.
 
 If the setup itself is broken (Docker, the viewer or the data won't start), open a
 [Setup problem](https://github.com/OneCreditMY/ds-take-home/issues/new?template=setup-problem.yml) issue. Issues are public, so please leave
@@ -114,8 +111,7 @@ own file in [`summaries/`](summaries/), named `<version>.jsonl`, with one line p
 {"registrationNumber": "SYN-000029", "summary": "Your summary, in Markdown"}
 ```
 
-Refresh the page to see a new file, and pick a second version to compare the two side by side. The viewer only reads
-files and never calls a model. Its code is in [`app/`](app/), and you can change it as much as you like.
+Refresh the page to see a new file, and pick a second version to compare the two side by side. The default viewer reads saved files. The [case study](CASE_STUDY.md#generate-summaries-for-more-companies) explains how to enable local generation. The viewer code is in [`app/`](app/).
 
 ## The data
 
@@ -138,7 +134,7 @@ files and never calls a model. Its code is in [`app/`](app/), and you can change
 ├── summaries/             # your system's summaries, one file per version
 ├── app/                   # the viewer: a small FastAPI backend and one HTML page
 ├── docker-compose.yml     # runs the viewer, reloading when app/ changes
-└── Justfile               # setup, up, down, lint
+└── Justfile               # setup, up, down, pipeline, lint
 ```
 
 Write your solution in Python, in this project's environment. Add any libraries you need with `uv add`.

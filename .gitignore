@@ -6,3 +6,7 @@ __pycache__/
 .pyrefly/
 .env
 .DS_Store
+summaries/.*.jsonl.lock
+summaries/.*.jsonl.*.tmp
+evaluations/.*.jsonl.lock
+evaluations/.*.jsonl.*.tmp

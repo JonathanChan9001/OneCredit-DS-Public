@@ -11,9 +11,13 @@
   section { border-left: 1px solid #e4e7eb; background: #f8fafc; }
   input, select { width: 100%; box-sizing: border-box; padding: 6px; margin-bottom: 8px; font: inherit; }
   ul { list-style: none; padding: 0; margin: 0; }
-  li.company { padding: 6px 8px; cursor: pointer; border-radius: 4px; }
-  li.company:hover, li.company.active { background: #e6f0ff; }
+  li.company button { width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+  li.company button:hover, li.company button[aria-current="true"] { background: #e6f0ff; }
   li.company small { display: block; color: #616e7c; }
+  button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  #generationControls { margin: 0 0 12px; }
+  #generateSummary { padding: 6px 12px; font: inherit; }
+  #generationStatus { display: block; margin-top: 4px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   .muted { color: #616e7c; }
   nav { display: flex; gap: 16px; border-bottom: 1px solid #e4e7eb; margin: 16px 0; }
@@ -28,18 +32,25 @@
   .side-by-side label { display: block; }
   .summary ul { list-style: disc; padding-left: 20px; }
   .summary ol { list-style: decimal; padding-left: 20px; }
+  .evaluation { border-top: 1px solid #e4e7eb; margin-top: 12px; padding-top: 10px; }
+  .evaluation summary { cursor: pointer; font-weight: 600; }
+  .evaluation summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
   .version { margin: 0 0 8px; font-size: 12px; color: #616e7c; text-transform: uppercase; letter-spacing: 0.04em; }
   .warn { color: #b44d12; }
 </style>
 </head>
 <body>
 <aside>
-  <input id="filter" placeholder="Filter companies">
+  <input id="filter" aria-label="Filter companies" placeholder="Filter companies">
   <ul id="companies"></ul>
 </aside>
 <main id="company"><p class="muted">Pick a company.</p></main>
 <section>
   <h2 style="margin-top:0">Summary</h2>
+  <div id="generationControls" hidden>
+    <button id="generateSummary" type="button" disabled>Generate summary</button>
+    <span id="generationStatus" role="status"></span>
+  </div>
   <div class="side-by-side">
     <label>Version <select id="versionA"></select></label>
     <label>Compare with <select id="versionB"></select></label>
@@ -58,20 +69,33 @@ const rows = (pairs) => `<table>${pairs.map(([k, v]) => `<tr><th>${k}</th><td>${
 // Just enough Markdown for a summary: headings, lists, tables, bold, italics, paragraphs. HTML is escaped first.
 function markdown(text) {
   const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*(.+?)\*/g, "<em>$1</em>");
-  let html = "", list = null;
-  const close = () => { if (list) { html += list === "table" ? "</tbody></table>" : `</${list}>`; list = null; } };
+  let html = "", inTable = false;
+  const lists = [];
+  const closeList = () => { html += `</li></${lists.pop().kind}>`; };
+  const close = () => {
+    if (inTable) { html += "</tbody></table>"; inTable = false; }
+    while (lists.length) closeList();
+  };
   const cells = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => inline(c.trim()));
   for (const line of String(text).split("\n")) {
     let m;
     if (/^\s*\|.*\|\s*$/.test(line)) {
       if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue; // the |---| row under a header
-      if (list !== "table") { close(); html += `<table class="md"><thead><tr>${cells(line).map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>`; list = "table"; }
+      if (!inTable) { close(); html += `<table class="md"><thead><tr>${cells(line).map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>`; inTable = true; }
       else html += `<tr>${cells(line).map((c) => `<td>${c}</td>`).join("")}</tr>`;
     } else if ((m = line.match(/^(#{1,4})\s+(.*)/))) { close(); html += `<h${m[1].length + 2}>${inline(m[2])}</h${m[1].length + 2}>`; }
-    else if ((m = line.match(/^\s*[-*]\s+(.*)/)) || (m = line.match(/^\s*\d+[.)]\s+(.*)/))) {
-      const kind = /^\s*\d/.test(line) ? "ol" : "ul";
-      if (list !== kind) { close(); html += `<${kind}>`; list = kind; }
-      html += `<li>${inline(m[1])}</li>`;
+    else if ((m = line.match(/^(\s*)([-*]|\d+[.)])\s+(.*)/))) {
+      if (inTable) close();
+      const indent = m[1].replace(/\t/g, "    ").length;
+      const kind = /^\d/.test(m[2]) ? "ol" : "ul";
+      while (lists.length && indent < lists.at(-1).indent) closeList();
+      if (lists.length && indent === lists.at(-1).indent && kind !== lists.at(-1).kind) closeList();
+      if (lists.length && indent === lists.at(-1).indent) html += "</li>";
+      else {
+        html += `<${kind}>`;
+        lists.push({ indent, kind });
+      }
+      html += `<li>${inline(m[3])}`;
     } else if (line.trim()) { close(); html += `<p>${inline(line)}</p>`; }
     else close();
   }
@@ -79,8 +103,8 @@ function markdown(text) {
   return html;
 }
 
-let current = null, tab = "overview";
-const versions = {};
+let current = null, selected = null, tab = "overview", generating = false;
+let versions = {};
 
 const tabs = {
   overview: (c) => {
@@ -120,38 +144,141 @@ function renderCompany() {
 }
 
 async function loadVersion(v) {
-  if (v && !versions[v]) versions[v] = await (await fetch(`/api/summaries/${encodeURIComponent(v)}`)).json();
-  return versions[v];
+  const cache = versions;
+  if (v && !cache[v]) cache[v] = await (await fetch(`/api/summaries/${encodeURIComponent(v)}`)).json();
+  return cache[v];
+}
+
+function versionLabel(version) {
+  if (version === "qwen-baseline") return "Qwen Baseline";
+  if (version === "python-reference") return "Python Reference";
+  return version;
+}
+
+async function loadEvaluations(registration) {
+  if (!registration) return {};
+  try {
+    const response = await fetch(`/api/companies/${encodeURIComponent(registration)}/evaluations`);
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderEvaluation(reports, version, text) {
+  if (!["qwen-baseline", "python-reference"].includes(version)) return "";
+  if (!reports) return `<p class="muted">Gemini evaluation unavailable.</p>`;
+  const report = reports[version];
+  if (!report) return `<p class="muted">No saved Gemini evaluation for this summary.</p>`;
+  if (!report.evaluation || report.summary !== text) return `<p class="warn">The saved Gemini evaluation is out of date.</p>`;
+
+  const result = report.evaluation;
+  const flags = result.findings.length;
+  const passed = result.source_checks.filter((check) => check.reported === check.expected).length;
+  const checks = result.source_checks.map((check) => {
+    const label = `${esc(check.section)} · ${esc(check.field)}`;
+    if (check.reported === check.expected) return `<li>${label} matched the source (${esc(check.expected)}).</li>`;
+    return `<li class="warn">${label} expected ${esc(check.expected)}, reported ${esc(check.reported ?? "missing")}.</li>`;
+  });
+  const findings = result.findings.map((finding) => {
+    const kind = finding.kind === "factual_error" ? "Factual error flag" : "Material omission flag";
+    const paths = finding.source_paths.map((path) => `<code>${esc(path)}</code>`).join(", ");
+    return `<li><strong>${kind} · ${esc(finding.section)}</strong><br>${esc(finding.claim_or_omission)}<p>${esc(finding.expected_fact)}<br>${paths}</p></li>`;
+  });
+  const litigationFlag = result.findings.some((finding) => finding.source_paths.some((path) => path.startsWith("/litigation/cases")));
+  const pending = litigationFlag && result.pending_case_ids.length
+    ? `<p>The source lists ${result.pending_case_ids.map(esc).join(", ")} as pending.</p>` : "";
+  return `<details class="evaluation"><summary>Gemini evaluation · ${flags} ${flags === 1 ? "flag" : "flags"}</summary>`
+    + `<p class="muted">${esc(result.model)} · ${esc(result.rubric_version)}</p>`
+    + `<p>Python checks passed ${passed}/${result.source_checks.length}.</p><ul>${checks.join("")}</ul>`
+    + (flags ? `<ul>${findings.join("")}</ul>${pending}` : `<p>Gemini returned no flags.</p>`) + `</details>`;
 }
 
 async function renderSummaries() {
+  const registration = current?.registrationNumber;
+  const cache = versions;
+  const versionsToShow = [$("versionA").value, $("versionB").value];
+  const reports = await loadEvaluations(registration);
   const out = [];
-  for (const v of [$("versionA").value, $("versionB").value].filter(Boolean)) {
+  for (const v of versionsToShow.filter(Boolean)) {
     const data = await loadVersion(v);
-    const text = current && data.summaries[current.registrationNumber];
+    const text = data.summaries[registration];
     const warn = data.invalidLines.length ? `<p class="warn">Couldn't read line(s) ${data.invalidLines.join(", ")} of summaries/${esc(v)}.jsonl.</p>` : "";
-    out.push(`<div class="summary"><div class="version">${esc(v)}</div>${warn}${text ? markdown(text) : `<p class="muted">No summary for this company in this version.</p>`}</div>`);
+    const content = text ? markdown(text) + renderEvaluation(reports, v, text) : `<p class="muted">No summary for this company in this version.</p>`;
+    out.push(`<div class="summary"><div class="version">${esc(versionLabel(v))}</div>${warn}${content}</div>`);
   }
-  $("summaries").innerHTML = out.join("") || `<p class="muted">No summaries yet. Write one line per company to <code>summaries/&lt;version&gt;.jsonl</code>, then refresh.</p>`;
+  if (registration === current?.registrationNumber && cache === versions && versionsToShow[0] === $("versionA").value && versionsToShow[1] === $("versionB").value) {
+    $("summaries").innerHTML = out.join("") || `<p class="muted">No summaries yet. Write one line per company to <code>summaries/&lt;version&gt;.jsonl</code>, then refresh.</p>`;
+  }
 }
 
 async function selectCompany(reg) {
-  current = await (await fetch(`/api/companies/${encodeURIComponent(reg)}`)).json();
-  document.querySelectorAll("li.company").forEach((li) => li.classList.toggle("active", li.dataset.reg === reg));
+  selected = reg;
+  updateGenerationButton();
+  const company = await (await fetch(`/api/companies/${encodeURIComponent(reg)}`)).json();
+  if (selected !== reg) return;
+  current = company;
+  $("companies").querySelectorAll("button").forEach((button) => button.setAttribute("aria-current", String(button.dataset.reg === reg)));
   renderCompany();
-  renderSummaries();
+  updateGenerationButton();
+  await renderSummaries();
+}
+
+async function refreshVersionMenus() {
+  const vs = await (await fetch("/api/summaries")).json();
+  const primary = vs.filter((v) => v !== "python-reference");
+  const previousA = $("versionA").value, previousB = $("versionB").value;
+  const options = (values) => values.map((v) => `<option value="${esc(v)}">${esc(versionLabel(v))}</option>`).join("");
+  $("versionA").innerHTML = options(primary) || `<option value="">none yet</option>`;
+  const preferred = primary.includes("qwen-baseline") ? "qwen-baseline" : (primary[0] ?? "");
+  $("versionA").value = primary.includes(previousA) ? previousA : preferred;
+  $("versionB").innerHTML = `<option value="">nothing</option>` + options(vs);
+  $("versionB").value = vs.includes(previousB) ? previousB : "";
+}
+
+function updateGenerationButton() {
+  $("generateSummary").disabled = generating || !current || current.registrationNumber !== selected;
+}
+
+async function generateSummary() {
+  if ($("generationControls").hidden || $("generateSummary").disabled || !current) return;
+  const company = current;
+  const status = $("generationStatus");
+  generating = true;
+  updateGenerationButton();
+  status.textContent = `Generating and evaluating summaries for ${company.profile.companyName}…`;
+  try {
+    const response = await fetch("/api/generation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ registrationNumber: company.registrationNumber }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Summary generation failed.");
+    versions = {};
+    await refreshVersionMenus();
+    if (current?.registrationNumber === company.registrationNumber) $("versionA").value = "qwen-baseline";
+    await renderSummaries();
+    status.textContent = `Summaries and evaluations saved for ${company.profile.companyName}.`;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    generating = false;
+    updateGenerationButton();
+  }
 }
 
 async function init() {
   const list = await (await fetch("/api/companies")).json();
-  $("companies").innerHTML = list.map((c) => `<li class="company" data-reg="${esc(c.registrationNumber)}">${esc(c.companyName)}<small>${esc(c.registrationNumber)} · ${esc(c.industry)}</small></li>`).join("");
-  $("companies").querySelectorAll("li").forEach((li) => li.onclick = () => selectCompany(li.dataset.reg));
+  $("companies").innerHTML = list.map((c) => `<li class="company"><button type="button" data-reg="${esc(c.registrationNumber)}">${esc(c.companyName)}<small>${esc(c.registrationNumber)} · ${esc(c.industry)}</small></button></li>`).join("");
+  $("companies").querySelectorAll("button").forEach((button) => button.onclick = () => selectCompany(button.dataset.reg));
   $("filter").oninput = (e) => $("companies").querySelectorAll("li").forEach((li) => li.hidden = !li.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
-  const vs = await (await fetch("/api/summaries")).json();
-  $("versionA").innerHTML = vs.map((v) => `<option>${esc(v)}</option>`).join("") || `<option value="">none yet</option>`;
-  $("versionB").innerHTML = `<option value="">nothing</option>` + vs.map((v) => `<option>${esc(v)}</option>`).join("");
+  await refreshVersionMenus();
   $("versionA").onchange = $("versionB").onchange = renderSummaries;
-  if (list.length) selectCompany(list[0].registrationNumber);
+  $("generateSummary").onclick = generateSummary;
+  if (list.length) await selectCompany(list[0].registrationNumber);
+  const availability = await fetch("/api/generation");
+  if (availability.ok) $("generationControls").hidden = !(await availability.json()).enabled;
 }
 init();
 </script>
