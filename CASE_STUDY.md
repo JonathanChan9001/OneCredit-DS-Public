@@ -70,6 +70,12 @@ This version serves as a reference for checking Qwen Baseline. Open it under **C
 | Qwen (`qwen/qwen3.8-27b`) | Temperature 0.2. Thinking off. Limit of 500 output tokens per request. |
 | Gemini (`gemini-3.5-flash-lite`) | Low thinking. JSON response with required fields. Limit of 3,000 output tokens per request. |
 
+### **Choosing providers and models**
+
+Reviewers can choose other LLM providers and models. This project uses keys from Groq and Google AI Studio. To switch providers, update the API client, model ID, and key setting in the code.
+
+I use Gemini to judge Qwen’s summaries to reduce the risk of a model favoring its own work. [Study on judge bias](https://arxiv.org/abs/2404.13076)
+
 ### **Saved evaluations**
 
 The pipeline saves Gemini’s checks and shows them below each summary in the viewer. It reuses the report when the summary, record, model, and rules match. [Evaluator](evaluate_summaries.py)
