@@ -47,7 +47,7 @@ The evaluation step uses Gemini 3.5 Flash-Lite with a Free Tier key from Google 
 +-------------------+----------------------------+--------------------------------------------+
 ```
 
-**Generate summary** appears when you enable generation with both API keys. Saved summaries and Gemini evaluations work without keys.
+**Generate summary** shows setup steps when generation is off. Saved summaries and Gemini evaluations work without keys.
 
 ### **Qwen Baseline**
 

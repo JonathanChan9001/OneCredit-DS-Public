@@ -18,6 +18,7 @@
   #generationControls { margin: 0 0 12px; }
   #generateSummary { padding: 6px 12px; font: inherit; }
   #generationStatus { display: block; margin-top: 4px; }
+  #generationSetup pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   .muted { color: #616e7c; }
   nav { display: flex; gap: 16px; border-bottom: 1px solid #e4e7eb; margin: 16px 0; }
@@ -47,9 +48,15 @@
 <main id="company"><p class="muted">Pick a company.</p></main>
 <section>
   <h2 style="margin-top:0">Summary</h2>
-  <div id="generationControls" hidden>
+  <div id="generationControls">
     <button id="generateSummary" type="button" disabled>Generate summary</button>
     <span id="generationStatus" role="status"></span>
+    <div id="generationSetup" hidden>
+      <p>Add <code>GROQ_API_KEY</code> and <code>GEMINI_API_KEY</code> to the ignored <code>.env</code> file next to <code>docker-compose.yml</code>.</p>
+      <p>Run this command from that folder.</p>
+      <pre><code>docker compose -f docker-compose.yml -f docker-compose.generate.yml up -d --wait</code></pre>
+      <p>Open the viewer through <code>localhost</code>.</p>
+    </div>
   </div>
   <div class="side-by-side">
     <label>Version <select id="versionA"></select></label>
@@ -241,13 +248,23 @@ function updateGenerationButton() {
 }
 
 async function generateSummary() {
-  if ($("generationControls").hidden || $("generateSummary").disabled || !current) return;
+  if ($("generateSummary").disabled || !current) return;
   const company = current;
   const status = $("generationStatus");
+  const setup = $("generationSetup");
   generating = true;
   updateGenerationButton();
-  status.textContent = `Generating and evaluating summaries for ${company.profile.companyName}…`;
+  setup.hidden = true;
+  status.textContent = "Checking generation setup…";
   try {
+    const availability = await fetch("/api/generation");
+    if (!availability.ok) throw new Error("Could not check generation setup. Try again.");
+    if (!(await availability.json()).enabled) {
+      setup.hidden = false;
+      status.textContent = "Generation needs setup.";
+      return;
+    }
+    status.textContent = `Generating and evaluating summaries for ${company.profile.companyName}…`;
     const response = await fetch("/api/generation", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -277,8 +294,6 @@ async function init() {
   $("versionA").onchange = $("versionB").onchange = renderSummaries;
   $("generateSummary").onclick = generateSummary;
   if (list.length) await selectCompany(list[0].registrationNumber);
-  const availability = await fetch("/api/generation");
-  if (availability.ok) $("generationControls").hidden = !(await availability.json()).enabled;
 }
 init();
 </script>
