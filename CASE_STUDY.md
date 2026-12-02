@@ -33,6 +33,22 @@ flowchart TD
 
 The evaluation step uses Gemini 3.5 Flash-Lite with a Free Tier key from Google AI Studio.
 
+### **Viewer layout**
+
+```text
++-------------------+----------------------------+--------------------------------------------+
+| Companies         | Company record             | Summary                                    |
++-------------------+----------------------------+--------------------------------------------+
+| Filter companies  | Company name               | [Generate summary]                         |
+| Company list      | Overview & Relationships   | Version               Compare with         |
+|                   | Directors & Shareholders   | Qwen Baseline         Python Reference     |
+|                   | Financials                 | Summary text          Summary text         |
+|                   | Litigation                 | ▸ Gemini evaluation   ▸ Gemini evaluation  |
++-------------------+----------------------------+--------------------------------------------+
+```
+
+**Generate summary** appears when you enable generation with both API keys. Saved summaries and Gemini evaluations work without keys.
+
 ### **Qwen Baseline**
 
 Qwen 3.8 27B runs on Groq and reads the full record to write the longer summary. For the TLDR, Qwen puts facts from Python in order and suggests a next step. Python checks the 150-word limit before it adds age in whole years. It uses bold for key words and puts RM before money amounts it can identify. The saved ages are as of 3 December 2026. [Generator](generate_summaries.py) · [Qwen Baseline summaries](summaries/qwen-baseline.jsonl)
